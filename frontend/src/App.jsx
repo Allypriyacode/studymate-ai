@@ -1,25 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import AssignmentManager from './components/AssignmentManager.jsx';
 import SubjectManager from './components/Subjectmanager.jsx';
 import DailyPlanner from './components/DailyPlanner.jsx';
+import StudyTaskModal from './components/StudyTaskModal.jsx';
 import StudyBuddy from './components/StudyBuddy.jsx';
 import AIExplainer from './components/AIExplainer.jsx';
+import StudySuggestions from './components/StudySuggestions.jsx';
+import NotesGenerator from './components/NotesGenerator.jsx';
 import ProgressDashboard from './components/ProgressDashboard.jsx';
 import AddItemModal from './components/AddItemModal.jsx';
 import Icon from './components/Icon.jsx';
-import { toDateInputValue } from './utils/dateUtils.js';
+import { isValidDateInput, toDateInputValue } from './utils/dateUtils.js';
+import {
+  addStudyDay,
+  getStudyStreakStats,
+  migrateLegacyStudyStreak,
+  normalizeStudyDays,
+} from './utils/studyStreak.js';
 
 const STORAGE_KEY = 'studymate-ai-dashboard-v1';
 const STREAK_STORAGE_KEY = 'studymate-ai-study-streak-v1';
+const THEME_STORAGE_KEY = 'studymate-ai-theme-v1';
 const ASSIGNMENT_PRIORITIES = ['Low', 'Medium', 'High'];
+const STUDY_TASK_PRIORITIES = ['Low', 'Medium', 'High'];
 const PAGE_TITLES = {
   dashboard: 'Dashboard',
   subjects: 'Subjects',
   assignments: 'Assignments',
   planner: 'Daily Planner',
   assistant: 'AI Study Assistant',
+  'study-plan': 'Study Plan',
+  notes: 'Revision Notes',
   progress: 'Progress',
 };
 
@@ -32,36 +45,49 @@ function dateAfter(days) {
 function readStudyStreak() {
   try {
     const saved = window.localStorage.getItem(STREAK_STORAGE_KEY);
-    if (!saved) return { count: 0, lastActiveDate: '' };
+    if (!saved) return { studyDays: [] };
 
     const parsed = JSON.parse(saved);
-    const validDate = typeof parsed?.lastActiveDate === 'string'
-      && (parsed.lastActiveDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastActiveDate));
-    if (Number.isSafeInteger(parsed?.count) && parsed.count >= 0 && validDate) {
-      return { count: parsed.count, lastActiveDate: parsed.lastActiveDate };
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.studyDays)) {
+      if (parsed.studyDays.some((date) => !isValidDateInput(date))) {
+        console.error('Could not load StudyMate study streak: invalid activity dates were ignored.');
+      }
+      return { studyDays: normalizeStudyDays(parsed.studyDays) };
     }
 
+    const migratedDays = migrateLegacyStudyStreak(parsed);
+    if (migratedDays !== null) return { studyDays: migratedDays };
+
     console.error('Could not load StudyMate study streak: saved streak data is invalid.');
-    return { count: 0, lastActiveDate: '' };
+    return { studyDays: [] };
   } catch (error) {
     console.error('Could not load StudyMate study streak from this browser.', error);
-    return { count: 0, lastActiveDate: '' };
+    return { studyDays: [] };
   }
 }
 
-function getCurrentStudyStreak(studyStreak) {
-  const today = toDateInputValue(new Date());
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayValue = toDateInputValue(yesterday);
-  return studyStreak.lastActiveDate === today || studyStreak.lastActiveDate === yesterdayValue
-    ? studyStreak.count
-    : 0;
+function readThemePreference() {
+  try {
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
+  } catch (error) {
+    console.error('Could not load StudyMate theme preference from this browser.', error);
+    return 'dark';
+  }
+}
+
+function isValidStudyTask(task) {
+  return task
+    && typeof task.id === 'string'
+    && task.id.trim()
+    && typeof task.title === 'string'
+    && task.title.trim();
 }
 
 function createStarterData() {
   return {
     isSample: true,
+    revisionNotes: [],
     subjects: [
       { id: 'subject-physics', name: 'Physics', color: 'violet', instructor: 'Dr. Morgan' },
       { id: 'subject-math', name: 'Mathematics', color: 'blue', instructor: 'Prof. Chen' },
@@ -74,10 +100,10 @@ function createStarterData() {
       { id: 'assignment-quiz', title: 'Prepare for weekly quiz', subjectId: 'subject-physics', description: 'Review this week’s lecture notes and practice problems.', dueDate: dateAfter(6), priority: 'Medium', done: false },
     ],
     schedule: [
-      { id: 'study-1', title: 'Review Newton’s laws', subjectId: 'subject-physics', start: '09:00', end: '10:00', done: true },
-      { id: 'study-2', title: 'Calculus practice', subjectId: 'subject-math', start: '10:30', end: '12:00', done: false },
-      { id: 'study-3', title: 'Read chapter 8', subjectId: 'subject-biology', start: '13:30', end: '14:30', done: false },
-      { id: 'study-4', title: 'Work on lab report', subjectId: 'subject-physics', start: '15:00', end: '16:00', done: false },
+      { id: 'study-1', title: 'Review Newton’s laws', subjectId: 'subject-physics', date: dateAfter(0), start: '09:00', end: '10:00', priority: 'Medium', done: true },
+      { id: 'study-2', title: 'Calculus practice', subjectId: 'subject-math', date: dateAfter(0), start: '10:30', end: '12:00', priority: 'High', done: false },
+      { id: 'study-3', title: 'Read chapter 8', subjectId: 'subject-biology', date: dateAfter(0), start: '13:30', end: '14:30', priority: 'Low', done: false },
+      { id: 'study-4', title: 'Work on lab report', subjectId: 'subject-physics', date: dateAfter(0), start: '15:00', end: '16:00', priority: 'Medium', done: false },
     ],
   };
 }
@@ -91,6 +117,18 @@ function readSavedData() {
     if (!parsed || typeof parsed !== 'object') return createStarterData();
     return {
       ...parsed,
+      revisionNotes: Array.isArray(parsed.revisionNotes)
+        ? parsed.revisionNotes.filter((note) => (
+          note
+          && typeof note === 'object'
+          && typeof note.id === 'string'
+          && typeof note.subjectId === 'string'
+          && typeof note.subject === 'string'
+          && typeof note.topic === 'string'
+          && typeof note.content === 'string'
+          && typeof note.createdAt === 'string'
+        ))
+        : [],
       subjects: Array.isArray(parsed.subjects) ? parsed.subjects : [],
       assignments: Array.isArray(parsed.assignments)
         ? parsed.assignments.map((assignment) => ({
@@ -100,7 +138,14 @@ function readSavedData() {
           done: Boolean(assignment.done),
         }))
         : [],
-      schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
+      schedule: Array.isArray(parsed.schedule)
+        ? parsed.schedule.map((task) => ({
+          ...task,
+          date: typeof task.date === 'string' ? task.date : toDateInputValue(new Date()),
+          priority: STUDY_TASK_PRIORITIES.includes(task.priority) ? task.priority : 'Medium',
+          done: Boolean(task.done),
+        }))
+        : [],
     };
   } catch (error) {
     console.error('Could not load StudyMate data from this browser.', error);
@@ -111,9 +156,13 @@ function readSavedData() {
 function App() {
   const [data, setData] = useState(readSavedData);
   const [studyStreak, setStudyStreak] = useState(readStudyStreak);
+  const [theme, setTheme] = useState(readThemePreference);
+  const streakStats = getStudyStreakStats(studyStreak.studyDays);
   const [activePage, setActivePage] = useState('dashboard');
   const [modalType, setModalType] = useState(null);
   const [editingAssignment, setEditingAssignment] = useState(null);
+  const [editingStudyTask, setEditingStudyTask] = useState(null);
+  const [studyTaskDefaultDate, setStudyTaskDefaultDate] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.matchMedia('(max-width: 800px)').matches);
@@ -136,6 +185,19 @@ function App() {
       console.error('Could not save StudyMate study streak in this browser.', error);
     }
   }, [studyStreak]);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch (error) {
+      console.error('Could not save StudyMate theme preference in this browser.', error);
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!profileOpen) return undefined;
@@ -171,7 +233,10 @@ function App() {
   const pendingTasks = pendingAssignments.length + data.schedule.filter((task) => !task.done).length;
   const completedTasks = data.assignments.filter((assignment) => assignment.done).length
     + data.schedule.filter((task) => task.done).length;
-  const studyHours = data.schedule.reduce((total, task) => {
+  const todaySchedule = data.schedule
+    .filter((task) => task.date === toDateInputValue(new Date()))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const studyHours = todaySchedule.reduce((total, task) => {
     const [startHour, startMinute] = task.start.split(':').map(Number);
     const [endHour, endMinute] = task.end.split(':').map(Number);
     return total + (endHour * 60 + endMinute - startHour * 60 - startMinute) / 60;
@@ -182,18 +247,10 @@ function App() {
   }
 
   function recordStudyActivity() {
-    const today = toDateInputValue(new Date());
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayValue = toDateInputValue(yesterday);
-
-    setStudyStreak((current) => {
-      if (current.lastActiveDate === today) return current;
-      return {
-        count: current.lastActiveDate === yesterdayValue ? current.count + 1 : 1,
-        lastActiveDate: today,
-      };
-    });
+    const completedAt = new Date();
+    setStudyStreak((current) => ({
+      studyDays: addStudyDay(current.studyDays, completedAt),
+    }));
   }
 
   function addSubject(subject) {
@@ -242,7 +299,7 @@ function App() {
 
   function toggleAssignment(id) {
     const assignment = data.assignments.find((item) => item.id === id);
-    if (assignment && !assignment.done) recordStudyActivity();
+    if (isValidStudyTask(assignment) && !assignment.done) recordStudyActivity();
     updateData((current) => ({
       ...current,
       assignments: current.assignments.map((item) => item.id === id ? { ...item, done: !item.done } : item),
@@ -251,11 +308,61 @@ function App() {
 
   function toggleScheduleTask(id) {
     const task = data.schedule.find((item) => item.id === id);
-    if (task && !task.done) recordStudyActivity();
+    if (isValidStudyTask(task) && !task.done) recordStudyActivity();
     updateData((current) => ({
       ...current,
       schedule: current.schedule.map((item) => item.id === id ? { ...item, done: !item.done } : item),
     }));
+  }
+
+  function saveStudyTask(task) {
+    updateData((current) => ({
+      ...current,
+      schedule: task.id
+        ? current.schedule.map((item) => item.id === task.id ? { ...item, ...task } : item)
+        : [...current.schedule, { ...task, id: `study-${Date.now()}`, done: false }],
+    }));
+    setModalType(null);
+    setEditingStudyTask(null);
+  }
+
+  function saveRevisionNote(note) {
+    const savedNote = {
+      ...note,
+      id: `revision-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+    };
+    updateData((current) => ({
+      ...current,
+      revisionNotes: [...current.revisionNotes, savedNote],
+    }));
+    return savedNote;
+  }
+
+  function addStudyPlanTasks(tasks) {
+    const createdAt = Date.now();
+    const newTasks = tasks.map((task, index) => ({
+      ...task,
+      id: `study-${createdAt}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      done: false,
+    }));
+    updateData((current) => ({
+      ...current,
+      schedule: [...current.schedule, ...newTasks],
+    }));
+  }
+
+  function deleteStudyTask(taskId) {
+    updateData((current) => ({
+      ...current,
+      schedule: current.schedule.filter((task) => task.id !== taskId),
+    }));
+  }
+
+  function openStudyTaskForm(task = null, defaultDate = dateAfter(0)) {
+    setEditingStudyTask(task);
+    setStudyTaskDefaultDate(defaultDate);
+    setModalType('study-task');
   }
 
   function openPage(page) {
@@ -287,7 +394,7 @@ function App() {
           <AssignmentManager
             {...commonProps}
             assignments={data.assignments}
-            studyStreak={getCurrentStudyStreak(studyStreak)}
+            studyStreak={streakStats.currentStreak}
             initialStatusFilter={assignmentStatusFilter}
             onAdd={() => openAssignmentForm()}
             onEdit={openAssignmentForm}
@@ -296,17 +403,51 @@ function App() {
           />
         );
       case 'planner':
-        return <DailyPlanner {...commonProps} schedule={data.schedule} onToggle={toggleScheduleTask} />;
+        return (
+          <DailyPlanner
+            {...commonProps}
+            schedule={data.schedule}
+            onAdd={(date) => openStudyTaskForm(null, date)}
+            onEdit={openStudyTaskForm}
+            onDelete={deleteStudyTask}
+            onToggle={toggleScheduleTask}
+          />
+        );
       case 'assistant':
         return <AIExplainer assignments={pendingAssignments} subjects={data.subjects} />;
+      case 'study-plan':
+        return (
+          <StudySuggestions
+            subjects={data.subjects}
+            assignments={data.assignments}
+            schedule={data.schedule}
+            subjectById={subjectById}
+            onAddTasks={addStudyPlanTasks}
+          />
+        );
+      case 'notes':
+        return (
+          <NotesGenerator
+            subjects={data.subjects}
+            notes={data.revisionNotes}
+            onSaveNote={saveRevisionNote}
+          />
+        );
       case 'progress':
-        return <ProgressDashboard assignments={data.assignments} schedule={data.schedule} subjects={data.subjects} />;
+        return (
+          <ProgressDashboard
+            assignments={data.assignments}
+            schedule={data.schedule}
+            subjects={data.subjects}
+            streakStats={streakStats}
+          />
+        );
       default:
         return (
           <Dashboard
             {...commonProps}
             assignments={data.assignments}
-            schedule={data.schedule}
+            schedule={todaySchedule}
             subjectCount={data.subjects.length}
             pendingCount={pendingTasks}
             pendingAssignmentCount={pendingAssignments.length}
@@ -332,6 +473,7 @@ function App() {
       {sidebarOpen && <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
       <Sidebar
         activePage={activePage}
+        currentStreak={streakStats.currentStreak}
         onNavigate={(page) => {
           if (page === 'assignments') setAssignmentStatusFilter('all');
           openPage(page);
@@ -354,6 +496,17 @@ function App() {
           <div className="breadcrumb"><span>Workspace</span><Icon name="chevron" /><strong>{PAGE_TITLES[activePage]}</strong></div>
           <div className="topbar-right">
             {data.isSample && <span className="sample-label">Sample workspace</span>}
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              aria-pressed={theme === 'light'}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
+              <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            </button>
             <div className="profile-menu-anchor" ref={profileMenuRef}>
               <button
                 type="button"
@@ -383,14 +536,24 @@ function App() {
         </section>
       </main>
       {modalType && (
-        <AddItemModal
-          type={modalType}
-          subjects={data.subjects}
-          assignment={editingAssignment}
-          onClose={() => { setModalType(null); setEditingAssignment(null); }}
-          onAddSubject={addSubject}
-          onSaveAssignment={saveAssignment}
-        />
+        modalType === 'study-task' ? (
+          <StudyTaskModal
+            subjects={data.subjects}
+            task={editingStudyTask}
+            defaultDate={studyTaskDefaultDate}
+            onClose={() => { setModalType(null); setEditingStudyTask(null); }}
+            onSave={saveStudyTask}
+          />
+        ) : (
+          <AddItemModal
+            type={modalType}
+            subjects={data.subjects}
+            assignment={editingAssignment}
+            onClose={() => { setModalType(null); setEditingAssignment(null); }}
+            onAddSubject={addSubject}
+            onSaveAssignment={saveAssignment}
+          />
+        )
       )}
     </div>
   );

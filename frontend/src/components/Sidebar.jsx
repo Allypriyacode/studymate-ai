@@ -6,10 +6,12 @@ const navigation = [
   { id: 'assignments', label: 'Assignments', icon: 'clipboard' },
   { id: 'planner', label: 'Daily Planner', icon: 'calendar' },
   { id: 'assistant', label: 'AI Study Assistant', icon: 'sparkles' },
+  { id: 'study-plan', label: 'Study Plan', icon: 'target' },
+  { id: 'notes', label: 'Revision Notes', icon: 'clipboard' },
   { id: 'progress', label: 'Progress', icon: 'chart' },
 ];
 
-function Sidebar({ activePage, onNavigate, isOpen }) {
+function Sidebar({ activePage, onNavigate, isOpen, currentStreak = 0 }) {
   return (
     <aside className={`sidebar${isOpen ? ' open' : ''}`}>
       <div className="brand">
@@ -28,7 +30,9 @@ function Sidebar({ activePage, onNavigate, isOpen }) {
         <div className="sidebar-tip">
           <div className="sidebar-tip-top">
             <span className="tip-icon"><Icon name="sparkles" size={15} /></span>
-            <span className="sidebar-streak"><Icon name="flame" size={14} />Daily streak</span>
+            <span className="sidebar-streak" aria-label={`${currentStreak} day current study streak`}>
+              <Icon name="flame" size={14} />{currentStreak} day{currentStreak === 1 ? '' : 's'}
+            </span>
           </div>
           <div className="study-tip-illustration" aria-hidden="true">
             <svg viewBox="0 0 180 104" fill="none">
