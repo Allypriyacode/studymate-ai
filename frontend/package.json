@@ -12,7 +12,8 @@
   "dependencies": {
     "jspdf": "^4.2.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@supabase/supabase-js": "^2.57.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.1",

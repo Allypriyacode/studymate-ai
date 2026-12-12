@@ -4,7 +4,7 @@ import { isValidDateInput, toDateInputValue } from '../utils/dateUtils.js';
 
 const priorities = ['Low', 'Medium', 'High'];
 
-function StudyTaskModal({ subjects, task, defaultDate, onClose, onSave }) {
+function StudyTaskModal({ subjects, schedule, task, defaultDate, onClose, onSave }) {
   const [title, setTitle] = useState(task?.title || '');
   const [subjectId, setSubjectId] = useState(task?.subjectId || '');
   const [date, setDate] = useState(task?.date || defaultDate || toDateInputValue(new Date()));
@@ -38,6 +38,22 @@ function StudyTaskModal({ subjects, task, defaultDate, onClose, onSave }) {
     }
     if (!start || !end || end <= start) {
       endInput.setCustomValidity('End time must be after start time.');
+      form.reportValidity();
+      return;
+    }
+    const startMinutes = toMinuteOfDay(start);
+    const endMinutes = toMinuteOfDay(end);
+    const overlapsExistingTask = schedule.some((item) => {
+      if (item.id === task?.id || item.date !== date) return false;
+      const taskStart = toMinuteOfDay(item.start);
+      const taskEnd = toMinuteOfDay(item.end);
+      return taskStart !== null
+        && taskEnd !== null
+        && startMinutes < taskEnd
+        && endMinutes > taskStart;
+    });
+    if (overlapsExistingTask) {
+      endInput.setCustomValidity('This time overlaps an existing study task.');
       form.reportValidity();
       return;
     }
@@ -100,7 +116,11 @@ function StudyTaskModal({ subjects, task, defaultDate, onClose, onSave }) {
               type="date"
               required
               value={date}
-              onChange={(event) => { setDate(event.target.value); event.target.setCustomValidity(''); }}
+              onChange={(event) => {
+                setDate(event.target.value);
+                event.target.setCustomValidity('');
+                formClearEndValidity(event);
+              }}
             />
           </div>
           <div className="form-row">
@@ -144,6 +164,14 @@ function StudyTaskModal({ subjects, task, defaultDate, onClose, onSave }) {
       </section>
     </div>
   );
+}
+
+function toMinuteOfDay(value) {
+  const match = typeof value === 'string' && value.match(/^(\d{2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null;
 }
 
 function formClearEndValidity(event) {

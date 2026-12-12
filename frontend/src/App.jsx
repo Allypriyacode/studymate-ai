@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import AssignmentManager from './components/AssignmentManager.jsx';
@@ -13,6 +13,7 @@ import ProgressDashboard from './components/ProgressDashboard.jsx';
 import AddItemModal from './components/AddItemModal.jsx';
 import Icon from './components/Icon.jsx';
 import { isValidDateInput, toDateInputValue } from './utils/dateUtils.js';
+import { AuthContext } from './services/auth.js';
 import {
   addStudyDay,
   getStudyStreakStats,
@@ -23,6 +24,7 @@ import {
 const STORAGE_KEY = 'studymate-ai-dashboard-v1';
 const STREAK_STORAGE_KEY = 'studymate-ai-study-streak-v1';
 const THEME_STORAGE_KEY = 'studymate-ai-theme-v1';
+const LEGACY_MIGRATION_PREFIX = 'studymate-ai-account-storage-migrated-v1:';
 const ASSIGNMENT_PRIORITIES = ['Low', 'Medium', 'High'];
 const STUDY_TASK_PRIORITIES = ['Low', 'Medium', 'High'];
 const PAGE_TITLES = {
@@ -42,9 +44,23 @@ function dateAfter(days) {
   return toDateInputValue(date);
 }
 
-function readStudyStreak() {
+function readUserStorageValue(key, userId) {
+  const scopedKey = `${key}:${userId}`;
+  const scopedValue = window.localStorage.getItem(scopedKey);
+  if (scopedValue !== null) return scopedValue;
+
+  const migrationKey = `${LEGACY_MIGRATION_PREFIX}${key}`;
+  if (window.localStorage.getItem(migrationKey) === 'true') return null;
+
+  const legacyValue = window.localStorage.getItem(key);
+  if (legacyValue !== null) window.localStorage.setItem(scopedKey, legacyValue);
+  window.localStorage.setItem(migrationKey, 'true');
+  return legacyValue;
+}
+
+function readStudyStreak(userId) {
   try {
-    const saved = window.localStorage.getItem(STREAK_STORAGE_KEY);
+    const saved = readUserStorageValue(STREAK_STORAGE_KEY, userId);
     if (!saved) return { studyDays: [] };
 
     const parsed = JSON.parse(saved);
@@ -66,9 +82,9 @@ function readStudyStreak() {
   }
 }
 
-function readThemePreference() {
+function readThemePreference(userId) {
   try {
-    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const savedTheme = readUserStorageValue(THEME_STORAGE_KEY, userId);
     return savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
   } catch (error) {
     console.error('Could not load StudyMate theme preference from this browser.', error);
@@ -108,9 +124,9 @@ function createStarterData() {
   };
 }
 
-function readSavedData() {
+function readSavedData(userId) {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    const saved = readUserStorageValue(STORAGE_KEY, userId);
     if (!saved) return createStarterData();
 
     const parsed = JSON.parse(saved);
@@ -154,9 +170,10 @@ function readSavedData() {
 }
 
 function App() {
-  const [data, setData] = useState(readSavedData);
-  const [studyStreak, setStudyStreak] = useState(readStudyStreak);
-  const [theme, setTheme] = useState(readThemePreference);
+  const userId = useContext(AuthContext);
+  const [data, setData] = useState(() => readSavedData(userId));
+  const [studyStreak, setStudyStreak] = useState(() => readStudyStreak(userId));
+  const [theme, setTheme] = useState(() => readThemePreference(userId));
   const streakStats = getStudyStreakStats(studyStreak.studyDays);
   const [activePage, setActivePage] = useState('dashboard');
   const [modalType, setModalType] = useState(null);
@@ -168,22 +185,38 @@ function App() {
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.matchMedia('(max-width: 800px)').matches);
   const [profileOpen, setProfileOpen] = useState(false);
   const [assignmentStatusFilter, setAssignmentStatusFilter] = useState('all');
+  const [storageErrors, setStorageErrors] = useState({});
   const profileMenuRef = useRef(null);
 
-  useEffect(() => {
+  function persistLocalValue(key, value, message) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      window.localStorage.setItem(key, value);
+      setStorageErrors((current) => {
+        if (!current[key]) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     } catch (error) {
-      console.error('Could not save StudyMate data in this browser.', error);
+      console.error(message, error);
+      setStorageErrors((current) => ({ ...current, [key]: message }));
     }
+  }
+
+  useEffect(() => {
+    persistLocalValue(
+      `${STORAGE_KEY}:${userId}`,
+      JSON.stringify(data),
+      'StudyMate could not save your dashboard, subjects, assignments, planner tasks, or notes in this browser.',
+    );
   }, [data]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify(studyStreak));
-    } catch (error) {
-      console.error('Could not save StudyMate study streak in this browser.', error);
-    }
+    persistLocalValue(
+      `${STREAK_STORAGE_KEY}:${userId}`,
+      JSON.stringify(studyStreak),
+      'StudyMate could not save your study streak in this browser.',
+    );
   }, [studyStreak]);
 
   useLayoutEffect(() => {
@@ -192,11 +225,11 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch (error) {
-      console.error('Could not save StudyMate theme preference in this browser.', error);
-    }
+    persistLocalValue(
+      `${THEME_STORAGE_KEY}:${userId}`,
+      theme,
+      'StudyMate could not save your theme preference in this browser.',
+    );
   }, [theme]);
 
   useEffect(() => {
@@ -460,7 +493,7 @@ function App() {
             onToggleSchedule={toggleScheduleTask}
             onOpenAssignments={() => openAssignments()}
             onOpenPendingAssignments={() => openAssignments('pending')}
-            onOpenCompletedTasks={() => openAssignments('completed')}
+            onOpenCompletedTasks={() => openPage('progress')}
             onOpenSubjects={() => openPage('subjects')}
             onOpenPlanner={() => openPage('planner')}
           />
@@ -481,6 +514,11 @@ function App() {
         isOpen={sidebarOpen}
       />
       <main className="main-area">
+        {Object.values(storageErrors).length > 0 && (
+          <div className="explainer-error storage-warning" role="alert">
+            {Object.values(storageErrors).join(' ')} Changes may be lost when you refresh or close this browser.
+          </div>
+        )}
         <header className="topbar">
           <button
             className="icon-button mobile-menu"
@@ -539,6 +577,7 @@ function App() {
         modalType === 'study-task' ? (
           <StudyTaskModal
             subjects={data.subjects}
+            schedule={data.schedule}
             task={editingStudyTask}
             defaultDate={studyTaskDefaultDate}
             onClose={() => { setModalType(null); setEditingStudyTask(null); }}
