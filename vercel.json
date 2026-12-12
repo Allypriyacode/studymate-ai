@@ -1,5 +1,5 @@
-{"https://openapi.vercel.sh/vercel.json"
-"$schema": ,
+{
+"$schema": "https://openapi.vercel.sh/vercel.json",
 "services": {
     "backend": {
     "root": "backend",
