@@ -1,6 +1,13 @@
 # StudyMate AI
 
 A responsive student dashboard built with React, Vite, JavaScript, and CSS. It includes subject and assignment management, a daily planner, progress summaries, and an AI assistant landing page.
+**Live Demo:** [studymate-ai-whip.vercel.app](https://studymate-ai-nu-roan.vercel.app/)
+## Key Features
+- *Dashboard Overview:* Track total subjects, pending assignments, and daily study missions.
+- *Assignment & Daily Planner:* Organize coursework and stay on top of deadlines.
+- *AI Study Assistant:* Get instant help with study plans and revision notes.
+- *Progress Tracking:* Monitor daily learning consistency.
+
 
 ## Run the frontend
 
