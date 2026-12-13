@@ -24,16 +24,9 @@ Use `npm run build` to create a production build in `dist`.
 
 During local development, the Vite server proxies `/api` requests to `http://localhost:5000`. When deploying the frontend separately, set `VITE_API_BASE_URL` to the backend's base URL before building, or configure a same-origin `/api` proxy.
 
-## Configure sign-in for AI features
+## Access
 
-StudyMate requires a Supabase account session before it accepts AI requests. Create a Supabase project, enable email/password sign-in, and add your local frontend URL (`http://localhost:5173`) to the Supabase Auth site's allowed redirect URLs.
-
-1. Copy `frontend\.env.example` to `frontend\.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the Supabase project's API settings. The anon key is intended for browser use; never put a service-role key or Gemini key in the frontend.
-2. Set `SUPABASE_URL` in `backend\.env` to the same Supabase project URL. For projects still using legacy HS256 JWT signing, also set `SUPABASE_JWT_SECRET` in the backend environment. Keep both that secret and `GEMINI_API_KEY` only in the backend environment.
-3. Before deploying, set `FRONTEND_ORIGIN` on the backend to the exact public frontend origin, and set the two `VITE_SUPABASE_*` values in the frontend build environment.
-4. Restart both development servers after changing environment variables. Create an account or sign in before trying the AI explainer, revision notes, or study-plan generator.
-
-The backend verifies Supabase-signed access tokens against the project's public signing keys (or its backend-only legacy HS256 secret) and requires the `authenticated` audience. It rejects missing, expired, invalid, or unverifiable tokens without forwarding those requests to Gemini. Supabase Auth protects AI API routes; dashboard records are stored in the current browser and scoped to the signed-in user.
+StudyMate has no sign-in. Anyone who opens the app can use it directly. Dashboard records are stored in the current browser. Keep `GEMINI_API_KEY` only in the backend environment; because the AI routes are public, anyone who can reach the backend can use your Gemini quota, so set `FRONTEND_ORIGIN` to your exact public frontend origin before deploying.
 
 ## Run the backend
 

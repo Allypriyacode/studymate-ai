@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import AssignmentManager from './components/AssignmentManager.jsx';
@@ -13,7 +13,6 @@ import ProgressDashboard from './components/ProgressDashboard.jsx';
 import AddItemModal from './components/AddItemModal.jsx';
 import Icon from './components/Icon.jsx';
 import { isValidDateInput, toDateInputValue } from './utils/dateUtils.js';
-import { AuthContext } from './services/auth.js';
 import {
   addStudyDay,
   getStudyStreakStats,
@@ -24,6 +23,7 @@ import {
 const STORAGE_KEY = 'studymate-ai-dashboard-v1';
 const STREAK_STORAGE_KEY = 'studymate-ai-study-streak-v1';
 const THEME_STORAGE_KEY = 'studymate-ai-theme-v1';
+const LOCAL_USER_ID = 'local';
 const LEGACY_MIGRATION_PREFIX = 'studymate-ai-account-storage-migrated-v1:';
 const ASSIGNMENT_PRIORITIES = ['Low', 'Medium', 'High'];
 const STUDY_TASK_PRIORITIES = ['Low', 'Medium', 'High'];
@@ -170,7 +170,7 @@ function readSavedData(userId) {
 }
 
 function App() {
-  const userId = useContext(AuthContext);
+  const userId = LOCAL_USER_ID;
   const [data, setData] = useState(() => readSavedData(userId));
   const [studyStreak, setStudyStreak] = useState(() => readStudyStreak(userId));
   const [theme, setTheme] = useState(() => readThemePreference(userId));
