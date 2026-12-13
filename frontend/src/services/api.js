@@ -1,24 +1,11 @@
-import { supabase } from './auth.js';
-
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 async function postJson(path, payload) {
-  if (!supabase) {
-    throw new Error('Authentication is not configured. Contact the StudyMate administrator.');
-  }
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw new Error('Could not verify your sign-in session. Please sign in again.');
-  const accessToken = data.session?.access_token;
-  if (!accessToken) throw new Error('Sign in to use this AI feature.');
-
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
   } catch {

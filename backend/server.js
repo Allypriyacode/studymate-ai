@@ -2,7 +2,6 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { createSupabaseAuth } from './auth.js';
 import { generateStudyContent } from './ai.js';
 
 dotenv.config({ path: fileURLToPath(new URL('./.env', import.meta.url)) });
@@ -13,10 +12,6 @@ const configuredOrigins = (process.env.FRONTEND_ORIGIN ?? '')
 .split(',')
 .map((origin) => origin.trim())
 .filter(Boolean);
-const requireSupabaseUser = createSupabaseAuth(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_JWT_SECRET,
-);
 
 function isAllowedOrigin(origin) {
 if (!origin) return true;
@@ -78,7 +73,7 @@ app.get('/api/health', (_req, res) => {
 res.json({ success: true, status: 'ok' });
 });
 
-app.post('/api/explain', requireSupabaseUser, createAiRoute(async (body) => {
+app.post('/api/explain', createAiRoute(async (body) => {
 const topic = requireText(body, 'topic', { maxLength: 4000 });
 const context = requireText(body, 'context', { maxLength: 4000, optional: true });
 const input = context
@@ -91,7 +86,7 @@ const explanation = await generateStudyContent(
 return { explanation };
 }));
 
-app.post('/api/notes', requireSupabaseUser, createAiRoute(async (body) => {
+app.post('/api/notes', createAiRoute(async (body) => {
 const text = requireText(body, 'text');
 const subject = requireText(body, 'subject', { maxLength: 200, optional: true });
 const topic = requireText(body, 'topic', { maxLength: 200, optional: true });
@@ -107,7 +102,7 @@ const notes = await generateStudyContent(
 return { notes };
 }));
 
-app.post('/api/study-plan', requireSupabaseUser, createAiRoute(async (body) => {
+app.post('/api/study-plan', createAiRoute(async (body) => {
 const goals = requireText(body, 'goals', { maxLength: 5000 });
 const context = requireText(body, 'context', { maxLength: 5000, optional: true });
 const { availableHoursPerDay, durationDays } = body;
