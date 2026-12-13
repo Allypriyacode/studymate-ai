@@ -41,7 +41,9 @@ app.use(express.json({ limit: '64kb' }));
 
 function requireText(body, field, { maxLength = MAX_INPUT_LENGTH, optional = false } = {}) {
 const value = body?.[field];
-if (optional && value === undefined) return '';
+if (optional && (value === undefined || value === null || (typeof value === 'string' && !value.trim()))) {
+    return '';
+}
 if (typeof value !== 'string' || !value.trim()) {
     throw new RequestError(`"${field}" must be a non-empty string.`);
 }
@@ -193,16 +195,25 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 throw new Error('PORT must be an integer from 0 to 65535.');
 }
 
+if (!process.env.VERCEL) {
 app.listen(port, '0.0.0.0', () => {
-console.log(`StudyMate API listening on port ${port}.`);
+    console.log(`StudyMate API listening on port ${port}.`);
 });
+}
 
 export default app;
 
 function parseStudyPlan(output, availableHoursPerDay, durationDays) {
 let plan;
 try {
-    plan = JSON.parse(output);
+    const fenced = output.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const candidate = fenced ? fenced[1] : output;
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    plan = JSON.parse(start >= 0 && end > start ? candidate.slice(start, end + 1) : candidate);
+    if (Array.isArray(plan?.days)) {
+        plan.days.sort((a, b) => Number(a?.dayNumber) - Number(b?.dayNumber));
+    }
 } catch {
     const error = new Error('The AI returned an unreadable study plan.');
     error.code = 'INVALID_STUDY_PLAN';
