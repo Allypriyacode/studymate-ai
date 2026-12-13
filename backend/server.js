@@ -197,6 +197,8 @@ app.listen(port, '0.0.0.0', () => {
 console.log(`StudyMate API listening on port ${port}.`);
 });
 
+export default app;
+
 function parseStudyPlan(output, availableHoursPerDay, durationDays) {
 let plan;
 try {
